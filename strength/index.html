@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#111c27" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Strength Log</title>
+    <link rel="stylesheet" href="./strength.css" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <script type="module" src="./start.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="eyebrow" href="../">Personal Tools</a>
+      <h1>Strength Log</h1>
+      <p class="muted" id="subtitle">Four sessions · 12 exercises</p>
+    </header>
+    <main id="signIn">
+      <form class="panel stack" id="loginForm" hidden>
+        <label
+          >Email
+          <input name="email" type="email" autocomplete="username" required
+        /></label>
+        <label
+          >Password
+          <input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        /></label>
+        <button class="btn primary" type="submit">Sign in</button>
+      </form>
+      <p id="authStatus" role="status">Starting Strength Log…</p>
+    </main>
+    <div id="shell" hidden>
+      <section class="sync-banner" aria-label="Cloud synchronisation">
+        <div class="row wrap">
+          <span id="saveState" role="status"></span>
+          <button class="btn subtle compact" id="logout" type="button">
+            Sign out
+          </button>
+        </div>
+        <div class="sync-actions">
+          <button class="btn compact" id="retry" hidden>Retry</button>
+          <button class="btn compact" id="cloudCopy" hidden>
+            Use cloud copy
+          </button>
+          <button class="btn compact" id="localCopy" hidden>
+            Keep this device’s copy
+          </button>
+          <button class="btn compact" id="recoveryBackup" hidden>
+            Export backup
+          </button>
+        </div>
+      </section>
+      <main id="app"></main>
+      <nav class="tabs" aria-label="Strength Log" id="nav" hidden></nav>
+    </div>
+    <dialog
+      id="backupImport"
+      class="panel backup-dialog"
+      aria-labelledby="backupTitle"
+    >
+      <h2 id="backupTitle">Import JSON backup</h2>
+      <p class="muted">
+        Matching workouts are replaced by the imported version. Workouts absent
+        from the backup are kept.
+      </p>
+      <form class="stack topspace" id="backupForm">
+        <label
+          >Four-day Strength Log backup
+          <input
+            id="backupFile"
+            type="file"
+            accept=".json,application/json"
+            required
+        /></label>
+        <p class="tiny" id="backupStatus" role="status"></p>
+        <label id="draftChoice" hidden>
+          Unfinished workout
+          <select id="draftSource">
+            <option value="current">Keep current draft</option>
+            <option value="imported">Use imported draft</option>
+          </select>
+        </label>
+        <p class="muted tiny" id="backupSync" role="status" hidden></p>
+        <div class="row wrap">
+          <button class="btn" type="button" id="cancelBackup">Cancel</button>
+          <button class="btn" type="button" id="retryBackup" hidden>
+            Retry cloud sync
+          </button>
+          <button class="btn primary" type="submit" id="confirmBackup" disabled>
+            Merge backup
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast hidden" role="status"></div>
+    <noscript>Enable JavaScript to sign in and open Strength Log.</noscript>
+  </body>
+</html>

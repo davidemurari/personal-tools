@@ -5,6 +5,15 @@ import { sampleLedger } from "./fixture.js";
 
 import { blankWeek, emptyPlanner, readPlanner } from "../weekly/model.js";
 
+import {
+  completeDraft,
+  emptyStrength,
+  mergeBackup,
+  plan,
+  readBackup as readStrengthBackup,
+  rotation,
+} from "../strength/model.js";
+
 test("legacy migration preserves records and only infers categories for nominal distances", () => {
   const data = sampleLedger("2024-02-29");
   data.races.push({
@@ -68,4 +77,89 @@ test("weekly planner validates complete quarter-hour grids and category referenc
     corrupt(invalid);
     assert.throws(() => readPlanner(invalid));
   }
+});
+
+function syntheticStrengthSession(type, date, saved = "") {
+  return {
+    id: "synthetic-" + type,
+    type,
+    date,
+    saved,
+    note: "",
+    exercises: plan[type].ex.map(([id], index) => ({
+      id,
+      sets: [{ load: "12.5", reps: "10", done: index === 0 }],
+    })),
+  };
+}
+
+test("four-day rotation uses workout dates, excludes drafts, and wraps from Day 4", () => {
+  assert.deepEqual(rotation([]), { last: null, next: "1" });
+  for (const [type, next] of [
+    ["1", "2"],
+    ["2", "3"],
+    ["3", "4"],
+    ["4", "1"],
+  ]) {
+    const current = syntheticStrengthSession(
+      type,
+      "2024-12-01",
+      "2024-12-01T10:00:00Z",
+    );
+    const backdated = syntheticStrengthSession(
+      next,
+      "2024-02-01",
+      "2025-01-01T10:00:00Z",
+    );
+    assert.deepEqual(rotation([backdated, current]), { last: current, next });
+  }
+  const timestampEarlier = syntheticStrengthSession(
+    "1",
+    "2024-12-01",
+    "2024-12-01T09:00:00Z",
+  );
+  const timestampLater = syntheticStrengthSession(
+    "2",
+    "2024-12-01",
+    "2024-12-01T10:00:00Z",
+  );
+  assert.equal(rotation([timestampEarlier, timestampLater]).next, "3");
+});
+
+test("original Strength Log backups merge by ID and preserve incomplete draft fields", () => {
+  const completed = syntheticStrengthSession(
+    "4",
+    "2024-06-01",
+    "2024-06-01T10:00:00Z",
+  );
+  const draft = syntheticStrengthSession("2", "");
+  draft.exercises[0].sets[0].reps = "";
+  const legacy = {
+    version: 1,
+    program: "four-day-strength",
+    sessions: [completed],
+    draft,
+  };
+  const imported = readStrengthBackup(legacy);
+  assert.deepEqual(imported, { sessions: [completed], draft });
+  assert.equal(completeDraft(draft, "2024-06-01T10:00:00Z"), null);
+  const completedDraft = completeDraft(completed, completed.saved);
+  assert.deepEqual(
+    completedDraft.exercises.map((exercise) => exercise.sets.length),
+    [1, 0, 0],
+  );
+  const current = {
+    ...emptyStrength(),
+    draft: syntheticStrengthSession("3", "2024-06-01"),
+  };
+  assert.deepEqual(mergeBackup(current, imported, false).draft, current.draft);
+  assert.deepEqual(mergeBackup(current, imported, true).draft, draft);
+  const newer = { ...completed, note: "Synthetic updated note" };
+  assert.deepEqual(
+    mergeBackup(imported, { sessions: [newer], draft: null }, false).sessions,
+    [newer],
+  );
+  assert.throws(() =>
+    readStrengthBackup({ ...legacy, program: "different-program" }),
+  );
 });

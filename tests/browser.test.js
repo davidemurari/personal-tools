@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { chromium, devices } from "playwright";
 import { sampleLedger } from "./fixture.js";
 import { emptyLedger, readBackup } from "../running/backup.js";
+import { emptyStrength, plan as strengthPlan } from "../strength/model.js";
 import { blankWeek, monday, readPlanner } from "../weekly/model.js";
 
 const cloud = "https://synthetic-project.supabase.co";
@@ -78,10 +79,12 @@ async function intercept(context, database) {
       method === "POST"
         ? payload.app_id
         : url.searchParams.get("app_id")?.replace(/^eq\./, "");
-    if (!["running-ledger", "weekly-life-planner"].includes(app)) {
-      return json({ message: "Missing application scope" }, 400);
-    }
-    const key = app === "running-ledger" ? "row" : "weekly";
+    const key = new Map([
+      ["running-ledger", "row"],
+      ["weekly-life-planner", "weekly"],
+      ["strength", "strength"],
+    ]).get(app);
+    if (!key) return json({ message: "Missing application scope" }, 400);
     if (method === "GET") {
       await database.readBarrier;
       return json(database[key] ? [database[key]] : []);
@@ -745,5 +748,312 @@ test(
     await click(b, "Sign out");
     await b.getByRole("button", { name: "Sign in" }).waitFor();
     assert.equal(await b.locator("#calendar").textContent(), "");
+  },
+);
+
+test(
+  "Strength Log rotates from history, syncs drafts, and isolates the other apps",
+  { timeout: 90000 },
+  async (t) => {
+    const origin = await serveArtifact(t);
+    const browser = await chromium.launch({
+      executablePath: process.env.LEDGER_CHROME,
+    });
+    t.after(() => browser.close());
+    const desktop = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const phone = await browser.newContext(devices["iPhone 13"]);
+    const a = await desktop.newPage();
+    const b = await phone.newPage();
+    const running = { version: crypto.randomUUID(), data: emptyLedger() };
+    const weekly = {
+      version: crypto.randomUUID(),
+      data: { marker: "synthetic weekly" },
+    };
+    const database = {
+      row: structuredClone(running),
+      weekly: structuredClone(weekly),
+      strength: null,
+      requests: 0,
+    };
+    for (const context of [desktop, phone]) {
+      await context.route(origin + "shared/config.js", (route) =>
+        route.fulfill({
+          contentType: "application/javascript",
+          body: `export const supabaseUrl = '${cloud}'; export const supabasePublishableKey = 'sb_publishable_synthetic';`,
+        }),
+      );
+      await intercept(context, database);
+    }
+    for (const page of [a, b]) page.setDefaultTimeout(7500);
+
+    const workout = (type, id, date, saved) => ({
+      id,
+      type,
+      date,
+      saved,
+      note: "Synthetic strength note",
+      exercises: strengthPlan[type].ex.map(([id], index) => ({
+        id,
+        sets: index === 0 ? [{ load: "15.5", reps: "10", done: true }] : [],
+      })),
+    });
+    const fourth = workout(
+      "4",
+      "synthetic-fourth",
+      "2025-01-21",
+      "2025-01-22T11:00:00Z",
+    );
+    const second = workout(
+      "2",
+      "synthetic-second",
+      "2025-01-10",
+      "2025-07-14T11:00:00Z",
+    );
+    const draft = workout("3", "synthetic-draft", "2025-01-30", "");
+    draft.exercises[1].sets.push({ load: "", reps: "", done: false });
+    const legacy = {
+      version: 1,
+      program: "four-day-strength",
+      exported: "2025-09-10T00:00:00Z",
+      sessions: [fourth, second],
+      draft,
+    };
+    const file = {
+      name: "synthetic-four-day.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(legacy)),
+    };
+
+    await a.goto(origin);
+    await a.getByRole("link", { name: /Strength Log/ }).click();
+    await a.getByRole("button", { name: "Sign in" }).waitFor();
+    assert.equal(await a.locator("#shell").isVisible(), false);
+    assert.equal(database.requests, 0);
+    await login(a);
+    await status(a, /Ready/);
+    assert.equal(
+      await a.locator("#nextWorkout").textContent(),
+      "Day 1 · Lower body",
+    );
+    assert.equal(
+      await a.locator("#lastWorkout").textContent(),
+      "No completed workouts yet",
+    );
+    await a
+      .locator(".rotation")
+      .getByText("Walking lunges", { exact: true })
+      .waitFor();
+
+    await click(a, "Start suggested workout");
+    await status(a, "Saved to cloud");
+    assert.equal(database.strength.data.draft.type, "1");
+    a.once("dialog", (dialog) => dialog.accept());
+    await click(a, "Discard");
+    await status(a, "Saved to cloud");
+    assert.deepEqual(database.strength.data, emptyStrength());
+
+    const delayedRead = Promise.withResolvers();
+    database.readBarrier = delayedRead.promise;
+    await a.evaluate(() => dispatchEvent(new Event("focus")));
+    await status(a, "Synchronising…");
+    await click(a, "Data");
+    await click(a, "Import backup (.json)");
+    const importDialog = a.getByRole("dialog", { name: "Import JSON backup" });
+    await importDialog
+      .getByLabel("Four-day Strength Log backup")
+      .setInputFiles(file);
+    await importDialog
+      .getByText("Backup validated", { exact: false })
+      .waitFor();
+    assert.equal(
+      await importDialog
+        .getByRole("button", { name: "Merge backup" })
+        .isEnabled(),
+      false,
+    );
+    delayedRead.resolve();
+    delete database.readBarrier;
+    await click(a, "Merge backup");
+    await status(a, "Saved to cloud");
+    assert.deepEqual(database.strength.data, {
+      sessions: legacy.sessions,
+      draft: legacy.draft,
+    });
+    assert.equal(
+      await a.locator("#lastWorkout").textContent(),
+      "Day 4 · Lower & upper · 21 Jan 2025",
+    );
+    assert.equal(
+      await a.locator("#nextWorkout").textContent(),
+      "Day 1 · Lower body",
+    );
+    await a
+      .locator(".rotation")
+      .getByRole("button", { name: /Resume Day 3/ })
+      .waitFor();
+    assert.deepEqual(database.row, running);
+    assert.deepEqual(database.weekly, weekly);
+
+    await b.goto(origin + "strength/");
+    await login(b);
+    await status(b, "Saved to cloud");
+    assert.equal(
+      await b.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    assert.equal(
+      await a.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await b.getByRole("button", { name: /Resume Day 3/ }).click();
+    await b.getByLabel("Hip thrusts set 1 load").fill("32.5");
+    await b.getByLabel("Hip thrusts set 1 Reps", { exact: true }).fill("8");
+    await b
+      .getByLabel("Session notes", { exact: false })
+      .fill("Synthetic changed draft");
+    await status(b, "Saved to cloud");
+    await b.getByRole("button", { name: "+ Set", exact: true }).first().click();
+    await status(b, "Saved to cloud");
+    assert.equal(database.strength.data.draft.exercises[0].sets.length, 2);
+    await click(b, "− Last set");
+    await status(b, "Saved to cloud");
+    await b.reload();
+    await status(b, "Saved to cloud");
+    await b.getByRole("button", { name: /Resume Day 3/ }).click();
+    assert.equal(
+      await b.getByLabel("Hip thrusts set 1 load").inputValue(),
+      "32.5",
+    );
+    assert.equal(
+      await b
+        .getByLabel("Hip thrusts set 1 Reps", { exact: true })
+        .inputValue(),
+      "8",
+    );
+
+    await a.evaluate(() => dispatchEvent(new Event("focus")));
+    await status(a, "Saved to cloud");
+    await a.getByRole("button", { name: /Resume Day 3/ }).click();
+    assert.equal(
+      await a.getByLabel("Session notes", { exact: false }).inputValue(),
+      "Synthetic changed draft",
+    );
+
+    b.once("dialog", (dialog) => dialog.accept());
+    await click(b, "Save workout");
+    await status(b, "Saved to cloud");
+    await click(b, "Train");
+    assert.equal(
+      await b.locator("#lastWorkout").textContent(),
+      "Day 3 · Lower body · 30 Jan 2025",
+    );
+    assert.equal(
+      await b.locator("#nextWorkout").textContent(),
+      "Day 4 · Lower & upper",
+    );
+    assert.equal(database.strength.data.draft, null);
+    await click(b, "Progress");
+    await b.getByLabel("Exercise", { exact: true }).selectOption("hip-thrust");
+    await b.getByRole("img", { name: "Progress chart in kg" }).waitFor();
+    await b.getByText("32.5 kg", { exact: true }).waitFor();
+
+    await a
+      .getByRole("navigation", { name: "Strength Log" })
+      .getByRole("button", { name: "History" })
+      .click();
+    await a.evaluate(() => dispatchEvent(new Event("focus")));
+    await status(a, "Saved to cloud");
+    await a.locator('[data-detail="synthetic-draft"]').click();
+    await click(a, "Edit workout");
+    await a.getByLabel("Workout date").fill("2025-01-01");
+    a.once("dialog", (dialog) => dialog.accept());
+    await click(a, "Save workout");
+    await status(a, "Saved to cloud");
+    await click(a, "Train");
+    assert.equal(
+      await a.locator("#nextWorkout").textContent(),
+      "Day 1 · Lower body",
+    );
+    await a
+      .getByRole("navigation", { name: "Strength Log" })
+      .getByRole("button", { name: "History" })
+      .click();
+    await a.locator('[data-detail="synthetic-fourth"]').click();
+    a.once("dialog", (dialog) => dialog.accept());
+    await click(a, "Delete");
+    await status(a, "Saved to cloud");
+    await click(a, "Train");
+    assert.equal(
+      await a.locator("#lastWorkout").textContent(),
+      "Day 2 · Upper body · 10 Jan 2025",
+    );
+    assert.equal(
+      await a.locator("#nextWorkout").textContent(),
+      "Day 3 · Lower body",
+    );
+
+    await a.locator('[data-start="2"]').click();
+    await status(a, "Saved to cloud");
+    assert.equal(
+      await a.getByLabel("Lat pulldowns set 1 load").inputValue(),
+      "15.5",
+    );
+    await a.getByText("Last: 15.5 kg × 10", { exact: true }).waitFor();
+
+    await b.goto(origin + "strength/");
+    await status(b, "Saved to cloud");
+    await b.getByRole("button", { name: /Resume Day 2/ }).click();
+    await a
+      .getByLabel("Session notes", { exact: false })
+      .fill("Synthetic edit from device A");
+    await status(a, "Saved to cloud");
+    await b.evaluate(() => {
+      const field = document.getElementById("note");
+      field.value = "Synthetic stale draft note";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await status(b, /Another device/);
+    b.once("dialog", (dialog) => dialog.accept());
+    await click(b, "Use cloud copy");
+    await status(b, "Saved to cloud");
+    assert.equal(
+      await b.getByLabel("Session notes", { exact: false }).inputValue(),
+      "Synthetic edit from device A",
+    );
+
+    database.failWrite = true;
+    await b.getByLabel("Lat pulldowns set 1 load").fill("37.5");
+    await status(b, /Save failed/);
+    const recovered = JSON.parse(await download(b, "Export backup"));
+    assert.equal(recovered.draft.exercises[0].sets[0].load, "37.5");
+    database.failWrite = false;
+    await click(b, "Retry");
+    await status(b, "Saved to cloud");
+    assert.equal(
+      database.strength.data.draft.exercises[0].sets[0].load,
+      "37.5",
+    );
+
+    await click(b, "Data");
+    const csv = await download(b, "Export workout sets (.csv)");
+    assert.match(csv, /synthetic-second/);
+    assert.doesNotMatch(csv, /synthetic-fourth/);
+    assert.doesNotMatch(csv, /37\.5/);
+    assert.deepEqual(database.row, running);
+    assert.deepEqual(database.weekly, weekly);
+
+    await click(b, "Sign out");
+    await b.getByRole("button", { name: "Sign in" }).waitFor();
+    assert.equal(await b.locator("#app").textContent(), "");
+    await a.getByRole("link", { name: "Personal Tools" }).click();
+    await a.getByRole("link", { name: /Running Ledger/ }).click();
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#loginForm").isVisible(), false);
   },
 );

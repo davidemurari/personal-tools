@@ -58,6 +58,7 @@ test("migration enforces anonymous denial and per-owner reads and writes", async
     await assume("authenticated", first);
     await insert(first, "first");
     await insert(first, "weekly", "weekly-life-planner");
+    await insert(first, "strength", "strength");
     await assert.rejects(insert(first, "duplicate"), { code: "23505" });
     await assert.rejects(insert(second, "spoofed"), { code: "42501" });
     assert.equal((await update(first, v1)).rows[0].version, v2);
@@ -68,6 +69,12 @@ test("migration enforces anonymous denial and per-owner reads and writes", async
         app_id: "running-ledger",
         version: v2,
         data: { value: "updated" },
+      },
+      {
+        user_id: first,
+        app_id: "strength",
+        version: v1,
+        data: { value: "strength" },
       },
       {
         user_id: first,
