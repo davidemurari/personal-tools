@@ -828,6 +828,14 @@ test(
 
     await a.goto(origin);
     await a.getByRole("link", { name: /Strength Log/ }).click();
+    const manifestUrl = new URL("strength/manifest.webmanifest", origin);
+    const manifest = await (await a.request.get(manifestUrl.href)).json();
+    const startUrl = new URL(manifest.start_url, manifestUrl);
+    assert.equal(
+      new URL(manifest.id, startUrl.origin).href,
+      origin + "strength/",
+    );
+    assert.equal(new URL(manifest.scope, manifestUrl).href, startUrl.href);
     await a.getByRole("button", { name: "Sign in" }).waitFor();
     assert.equal(await a.locator("#shell").isVisible(), false);
     assert.equal(database.requests, 0);
