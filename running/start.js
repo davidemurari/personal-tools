@@ -10,7 +10,8 @@ import {
   isEditing,
   keepDeviceCopy,
   showLedger,
-} from "./ledger.js";
+  updateBackupImport,
+} from "./ledger.js?v=2";
 
 const byId = (id) => document.getElementById(id);
 const signIn = byId("signIn");
@@ -34,6 +35,8 @@ function showStatus({ stage, message, unsaved }) {
   cloudCopy.hidden = localCopy.hidden = stage !== "conflict";
   cloudCopy.disabled = localCopy.disabled = !navigator.onLine;
   recoveryBackup.hidden = !hasData || !unsaved;
+  // The sync controller settles its request before the dialog rechecks readiness.
+  queueMicrotask(updateBackupImport);
 }
 
 function closeSession() {

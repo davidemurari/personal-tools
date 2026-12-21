@@ -1494,10 +1494,8 @@ function bind() {
             );
             break;
           case "importJSON":
-            if (importing) break;
-            // The native picker can return focus before delivering the file.
-            importing = true;
-            backup.click();
+            backupImport.showModal();
+            updateBackupImport();
             break;
           case "exportCSV":
             exportCSV();
@@ -1633,13 +1631,18 @@ const shell = document.getElementById("ledgerShell");
 const modal = document.getElementById("modal");
 const main = document.getElementById("main");
 const backup = document.getElementById("backupFile");
+const backupImport = document.getElementById("backupImport");
+const backupFileStatus = document.getElementById("backupFileStatus");
+const backupSyncStatus = document.getElementById("backupSyncStatus");
+const confirmBackupImport = document.getElementById("confirmBackupImport");
+const retryBackupSync = document.getElementById("retryBackupSync");
 let pageDraft = false;
 let modalDraft = false;
-let importing = false;
+let backupSelection;
 
 export const hasFormChanges = () => pageDraft || modalDraft;
 export const isEditing = () =>
-  hasFormChanges() || modal.classList.contains("open") || importing;
+  hasFormChanges() || modal.classList.contains("open");
 
 export function connect(sync) {
   connection = sync;
@@ -1658,8 +1661,7 @@ export function clearLedger() {
   clearDraft();
   main.replaceChildren();
   document.getElementById("nav").replaceChildren();
-  backup.value = "";
-  importing = false;
+  closeBackupImport();
   query = "";
   fitTemplate = "all";
   filterType = "all";
@@ -1706,7 +1708,6 @@ const editActions = [
   "newTemplate",
   "newBlock",
   "newRace",
-  "importJSON",
 ];
 const editSelector =
   "[data-add], [data-session], [data-template], [data-use], [data-block], [data-race]";
@@ -1752,39 +1753,67 @@ modal.addEventListener(
 );
 main.addEventListener("drop", allowEditing, true);
 
-function finishImport() {
-  importing = false;
-  void connection?.refresh();
+function backupCanSave() {
+  return connection?.canEdit() && !connection.unsaved();
 }
 
-backup.addEventListener("cancel", finishImport);
-backup.onchange = async (event) => {
-  const file = backup.files[0];
+export function updateBackupImport() {
+  if (!backupImport.open) return;
+  const ready = backupCanSave();
+  const syncStatus = document.getElementById("saveState");
+  confirmBackupImport.disabled = !ready || !backupSelection?.data;
+  backupSyncStatus.hidden = ready;
+  backupSyncStatus.textContent = ready ? "" : syncStatus.textContent;
+  retryBackupSync.hidden =
+    ready || syncStatus.closest(".sync-banner").dataset.stage !== "error";
+}
+
+function closeBackupImport() {
+  backupSelection = undefined;
   backup.value = "";
-  const active = connection;
-  importing = true;
+  backupFileStatus.textContent = "";
+  backupImport.close();
+}
+
+document.getElementById("cancelBackupImport").onclick = closeBackupImport;
+backupImport.oncancel = (event) => {
+  event.preventDefault();
+  closeBackupImport();
+};
+retryBackupSync.onclick = () => connection?.retry();
+backup.onchange = async () => {
+  const file = backup.files[0];
+  const selection = {};
+  backupSelection = selection;
+  backupFileStatus.textContent = file ? "Checking backup…" : "";
+  updateBackupImport();
+  if (!file) return;
+
   try {
-    if (!file || !allowEditing(event)) return;
     const data = readBackup(JSON.parse(await file.text()));
-    if (connection !== active || !allowEditing(event)) return;
-    if (
-      !confirm(
-        "Replace the current ledger with this backup? This replaces sessions, notes, templates, blocks, settings and races. Export your current ledger first if you need a copy.",
-      )
-    )
-      return;
-    state = data;
-    save();
-    render();
-    toast("Backup restored in this tab. Check cloud sync for save status.");
+    if (backupSelection !== selection) return;
+    selection.data = data;
+    backupFileStatus.textContent =
+      "Backup validated. Choose Replace ledger to import it.";
   } catch {
-    if (connection === active)
-      toast(
-        "Could not import this file. Select a valid Running Ledger JSON backup.",
-      );
-  } finally {
-    if (connection === active) finishImport();
+    if (backupSelection === selection)
+      backupFileStatus.textContent =
+        "Could not import this file. Select a valid Running Ledger JSON backup.";
   }
+  updateBackupImport();
+};
+
+document.getElementById("backupImportForm").onsubmit = (event) => {
+  event.preventDefault();
+  if (!backupSelection?.data || !backupCanSave()) {
+    updateBackupImport();
+    return;
+  }
+  state = backupSelection.data;
+  save();
+  closeBackupImport();
+  render();
+  toast("Backup restored in this tab. Check cloud sync for save status.");
 };
 
 export function keepDeviceCopy(sync) {

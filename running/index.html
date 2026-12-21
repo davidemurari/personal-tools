@@ -8,10 +8,10 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Running Ledger</title>
   <link rel="stylesheet" href="../shared/styles.css">
-  <link rel="stylesheet" href="./ledger.css">
+  <link rel="stylesheet" href="./ledger.css?v=2">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <script type="module" src="./start.js"></script>
+  <script type="module" src="./start.js?v=2"></script>
 </head>
 <body>
   <main class="site-panel" id="signIn">
@@ -48,7 +48,25 @@
   </div>
   <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Edit"><div class="dialog" id="dialog"></div></div>
   <div class="toast" id="toast" role="status"></div>
-  <input type="file" id="backupFile" accept=".json,application/json" hidden>
+  <dialog class="dialog backup-dialog" id="backupImport" aria-labelledby="backupImportTitle">
+    <h2 id="backupImportTitle">Import JSON backup</h2>
+    <p>Importing replaces the current ledger. Cancel to keep it or to export a copy first.</p>
+    <form id="backupImportForm">
+      <div class="field">
+        <label for="backupFile">Running Ledger backup file</label>
+        <input type="file" id="backupFile" accept=".json,application/json" required>
+      </div>
+      <p class="sub" id="backupFileStatus" role="status"></p>
+      <p class="notice" id="backupSyncStatus" role="status" hidden></p>
+      <div class="modal-actions">
+        <button type="button" id="cancelBackupImport">Cancel</button>
+        <div class="actions">
+          <button type="button" id="retryBackupSync" hidden>Retry cloud sync</button>
+          <button class="primary" type="submit" id="confirmBackupImport" disabled>Replace ledger</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
   <noscript>Enable JavaScript to sign in and open Running Ledger.</noscript>
 </body>
 </html>

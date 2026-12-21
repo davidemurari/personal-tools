@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { chromium, devices } from "playwright";
 import { sampleLedger } from "./fixture.js";
-import { readBackup } from "../running/backup.js";
+import { emptyLedger, readBackup } from "../running/backup.js";
 
 const cloud = "https://synthetic-project.supabase.co";
 const sdk =
@@ -240,38 +240,46 @@ test(
       buffer: Buffer.from(JSON.stringify(data)),
     };
     await nav(a, "Settings & data");
-    a.once("dialog", (dialog) => dialog.dismiss());
-    await a.locator("#backupFile").setInputFiles(file);
-    await a.waitForTimeout(100);
+    await click(a, "Import JSON backup");
+    await a.getByLabel("Running Ledger backup file").setInputFiles(file);
+    await a.getByText("Backup validated.", { exact: false }).waitFor();
+    await click(a, "Cancel");
+    await a
+      .getByRole("dialog", { name: "Import JSON backup" })
+      .waitFor({ state: "hidden" });
     assert.equal(database.row, null);
 
-    const canceledChooser = a.waitForEvent("filechooser");
-    await click(a, "Import JSON backup");
-    await canceledChooser;
-    const resumedRead = a.waitForRequest(
-      (request) =>
-        request.method() === "GET" &&
-        new URL(request.url()).pathname === "/rest/v1/app_documents",
-    );
-    await a.locator("#backupFile").dispatchEvent("cancel");
-    await resumedRead;
-    await status(a, /Ready/);
-
-    const chooserEvent = a.waitForEvent("filechooser");
-    await click(a, "Import JSON backup");
-    const chooser = await chooserEvent;
-    // Returning from a native file picker can focus the page before change fires.
+    // Refocus can start a cloud read before the user even opens the import dialog.
     const readBarrier = Promise.withResolvers();
     database.readBarrier = readBarrier.promise;
     await a.evaluate(() => dispatchEvent(new Event("focus")));
-    const confirmation = a.waitForEvent("dialog");
+    await status(a, "Synchronising…");
+    await click(a, "Import JSON backup");
+    const importDialog = a.getByRole("dialog", { name: "Import JSON backup" });
+    const picker = a.waitForEvent("filechooser");
+    await a.getByLabel("Running Ledger backup file").click();
+    const chooser = await picker;
+    await a.evaluate(() => dispatchEvent(new Event("focus")));
     await chooser.setFiles(file);
-    try {
-      await (await confirmation).accept();
-    } finally {
-      readBarrier.resolve();
-      delete database.readBarrier;
-    }
+    await importDialog
+      .getByText("Backup validated.", { exact: false })
+      .waitFor();
+    assert.equal(
+      await importDialog
+        .getByRole("button", { name: "Replace ledger" })
+        .isEnabled(),
+      false,
+    );
+    assert.equal(database.row, null);
+
+    // A changed cloud copy rerenders Settings but must leave the backup selection intact.
+    database.row = { version: crypto.randomUUID(), data: emptyLedger() };
+    readBarrier.resolve();
+    delete database.readBarrier;
+    await importDialog
+      .getByText("Backup validated.", { exact: false })
+      .waitFor();
+    await click(a, "Replace ledger");
     await status(a, "Saved to cloud");
     assert.deepEqual(database.row.data, readBackup(data));
 

@@ -829,3 +829,15 @@ a[aria-disabled="true"] {
   background: #f7f1e4;
   color: #694c20;
 }
+
+.backup-dialog {
+  width: min(520px, calc(100% - 24px));
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.backup-dialog::backdrop {
+  background: #172b2490;
+}
+.backup-dialog .field {
+  margin: 16px 0 8px;
+}
