@@ -7,6 +7,7 @@ export function synchronise({
   onData,
   onStatus,
   hasDraft,
+  documentName = "ledger",
 }) {
   let version = null;
   let loaded = false;
@@ -86,8 +87,8 @@ export function synchronise({
       report(
         "error",
         loaded
-          ? "Could not refresh the cloud ledger. Retry to resume editing."
-          : "Could not load the cloud ledger. Check your connection and Supabase setup, then retry.",
+          ? `Could not refresh the cloud ${documentName}. Retry to resume editing.`
+          : `Could not load the cloud ${documentName}. Check your connection and Supabase setup, then retry.`,
       );
     } finally {
       refreshing = false;

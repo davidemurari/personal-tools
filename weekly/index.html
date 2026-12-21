@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="theme-color" content="#245849" />
+    <title>Weekly Life Planner</title>
+    <link rel="stylesheet" href="../shared/styles.css" />
+    <link rel="stylesheet" href="./planner.css" />
+    <script type="module" src="./start.js"></script>
+  </head>
+  <body>
+    <main class="site-panel" id="signIn">
+      <a href="../">Personal Tools</a>
+      <h1>Weekly Life Planner</h1>
+      <form class="panel form" id="loginForm" hidden>
+        <label
+          >Email
+          <input name="email" type="email" autocomplete="username" required
+        /></label>
+        <label
+          >Password
+          <input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        /></label>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p id="authStatus" role="status">Starting Weekly Life Planner…</p>
+    </main>
+    <main id="app" hidden>
+      <nav class="app-nav" aria-label="Personal tools">
+        <a href="../">Personal Tools</a>
+        <a href="../running/">Running Ledger</a>
+        <button id="logout" type="button">Sign out</button>
+      </nav>
+      <section class="panel sync" aria-label="Cloud synchronisation">
+        <span id="saveState" role="status"></span>
+        <div class="actions">
+          <button id="retry" hidden>Retry</button>
+          <button id="cloudCopy" hidden>Use cloud copy</button>
+          <button id="localCopy" hidden>Keep this device’s copy</button>
+          <button id="recoveryBackup" hidden>Export backup</button>
+        </div>
+      </section>
+      <div id="planner" hidden>
+        <header>
+          <div><h1>Weekly life planner</h1></div>
+          <div class="controls">
+            <button id="prev" aria-label="Previous week">←</button
+            ><input
+              id="date"
+              class="date"
+              type="date"
+              aria-label="Week start"
+            /><button id="next" aria-label="Next week">→</button
+            ><button id="today">This week</button>
+          </div>
+        </header>
+        <section class="panel summary">
+          <div class="summary-head">
+            <div class="totals">
+              <div>
+                <strong id="allocated">0h</strong
+                ><small>Allocated / 168h</small>
+              </div>
+              <div>
+                <strong id="free">168h</strong><small>Unallocated</small>
+              </div>
+            </div>
+            <div class="actions">
+              <button id="loadTemplate">Apply template</button
+              ><button id="saveTemplate">Save as template</button
+              ><button id="clear">Clear week</button
+              ><button id="print">Print</button
+              ><button id="export">Export JSON backup</button
+              ><button id="import">Import JSON backup</button>
+            </div>
+          </div>
+          <div class="bar" id="bar"></div>
+          <div class="legend" id="legend"></div>
+          <div class="status" id="status" role="status"></div>
+        </section>
+        <div class="layout">
+          <aside class="sidebar">
+            <section class="panel palette-panel">
+              <h2>Life areas</h2>
+              <p style="font-size: 12px; margin-bottom: 10px">
+                Choose an area to paint empty time. Drag existing blocks to move
+                them.
+              </p>
+              <div id="palette" class="palette"></div>
+              <button id="eraser" class="eraser">Eraser</button>
+            </section>
+            <section class="panel">
+              <h2>Add a block</h2>
+              <form id="form" class="form">
+                <label>Day<select id="day"></select></label>
+                <div class="row">
+                  <label
+                    >Start<input
+                      id="start"
+                      type="time"
+                      value="09:00"
+                      step="900"
+                      required /></label
+                  ><label
+                    >End<input
+                      id="end"
+                      type="time"
+                      value="10:00"
+                      step="900"
+                      required
+                  /></label>
+                </div>
+                <label>Life area<select id="category"></select></label
+                ><button class="primary" type="submit">Allocate time</button>
+              </form>
+              <p class="note">
+                Times before 06:00 belong to the following calendar morning.
+                Blocks replace any existing allocation.
+              </p>
+            </section>
+            <section class="panel">
+              <details>
+                <summary>Edit areas and targets</summary>
+                <div id="settings"></div>
+                <p class="note">
+                  Set minimum or maximum hours per week or per day. Daily
+                  targets apply to each planning day.
+                </p>
+              </details>
+            </section>
+          </aside>
+          <section class="panel calendar-panel">
+            <div class="calendar-top">
+              <h2 id="weekTitle">Week</h2>
+              <p>
+                Drag a block to move · Pull its edges to resize · 15-minute snap
+              </p>
+            </div>
+            <button id="touchEdit" type="button" aria-pressed="false">
+              Edit calendar by touch
+            </button>
+            <p class="mobilehint note">
+              Swipe to explore the calendar. Use Add a block to allocate or
+              erase time.
+            </p>
+            <div class="scroll"><div class="calendar" id="calendar"></div></div>
+            <p class="note">
+              Blank time is intentionally unallocated. Sleep is split at the
+              06:00 day boundary.
+            </p>
+          </section>
+        </div>
+      </div>
+    </main>
+    <dialog
+      class="panel backup-dialog"
+      id="backupImport"
+      aria-labelledby="backupTitle"
+    >
+      <h2 id="backupTitle">Import JSON backup</h2>
+      <p>
+        Importing replaces this planner’s weeks, categories, targets and saved
+        template. Cancel to export a copy first.
+      </p>
+      <form class="form" id="backupForm">
+        <label
+          >Weekly Life Planner backup file
+          <input
+            id="backupFile"
+            type="file"
+            accept=".json,application/json"
+            required
+        /></label>
+        <p id="backupStatus" role="status"></p>
+        <p id="backupSync" role="status" hidden></p>
+        <div class="actions">
+          <button type="button" id="cancelBackup">Cancel</button>
+          <button type="button" id="retryBackup" hidden>
+            Retry cloud sync
+          </button>
+          <button type="submit" class="primary" id="replaceBackup" disabled>
+            Replace planner
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <noscript
+      >Enable JavaScript to sign in and open Weekly Life Planner.</noscript
+    >
+  </body>
+</html>

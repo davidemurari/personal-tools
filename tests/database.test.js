@@ -38,29 +38,43 @@ test("migration enforces anonymous denial and per-owner reads and writes", async
         user,
       ]);
     };
-    const insert = (user, value) =>
+    const insert = (user, value, app = "running-ledger") =>
       db.query("insert into public.app_documents values ($1, $2, $3, $4)", [
         user,
-        "running-ledger",
+        app,
         v1,
         { value },
       ]);
     const read = () =>
-      db.query("select user_id, data, version from public.app_documents");
+      db.query(
+        "select user_id, app_id, data, version from public.app_documents order by app_id",
+      );
     const update = (user, expected) =>
       db.query(
-        "update public.app_documents set version=$3, data=$4 where user_id=$1 and version=$2 returning version",
+        "update public.app_documents set version=$3, data=$4 where user_id=$1 and app_id='running-ledger' and version=$2 returning version",
         [user, expected, v2, { value: "updated" }],
       );
 
     await assume("authenticated", first);
     await insert(first, "first");
+    await insert(first, "weekly", "weekly-life-planner");
     await assert.rejects(insert(first, "duplicate"), { code: "23505" });
     await assert.rejects(insert(second, "spoofed"), { code: "42501" });
     assert.equal((await update(first, v1)).rows[0].version, v2);
     assert.deepEqual((await update(first, v1)).rows, []);
     assert.deepEqual((await read()).rows, [
-      { user_id: first, version: v2, data: { value: "updated" } },
+      {
+        user_id: first,
+        app_id: "running-ledger",
+        version: v2,
+        data: { value: "updated" },
+      },
+      {
+        user_id: first,
+        app_id: "weekly-life-planner",
+        version: v1,
+        data: { value: "weekly" },
+      },
     ]);
 
     await assume("authenticated", second);

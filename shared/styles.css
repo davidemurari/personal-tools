@@ -47,6 +47,14 @@ a:focus-visible {
 .site-panel button {
   margin-bottom: 10px;
 }
+.app-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 12px;
+}
+.app-list .app-link {
+  width: auto;
+}
 .app-link {
   display: block;
   padding: 1.25rem;

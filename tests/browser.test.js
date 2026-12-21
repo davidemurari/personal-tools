@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { chromium, devices } from "playwright";
 import { sampleLedger } from "./fixture.js";
 import { emptyLedger, readBackup } from "../running/backup.js";
+import { blankWeek, monday, readPlanner } from "../weekly/model.js";
 
 const cloud = "https://synthetic-project.supabase.co";
 const sdk =
@@ -72,20 +73,28 @@ async function intercept(context, database) {
       return json({ message: "Unexpected request" }, 404);
 
     database.requests++;
+    const payload = req.postDataJSON();
+    const app =
+      method === "POST"
+        ? payload.app_id
+        : url.searchParams.get("app_id")?.replace(/^eq\./, "");
+    if (!["running-ledger", "weekly-life-planner"].includes(app)) {
+      return json({ message: "Missing application scope" }, 400);
+    }
+    const key = app === "running-ledger" ? "row" : "weekly";
     if (method === "GET") {
       await database.readBarrier;
-      return json(database.row ? [database.row] : []);
+      return json(database[key] ? [database[key]] : []);
     }
     if (database.failWrite) return json({ message: "Synthetic failure" }, 400);
-    const payload = req.postDataJSON();
-    if (method === "POST" && database.row)
+    if (method === "POST" && database[key])
       return json({ code: "23505", message: "Duplicate" }, 409);
     if (
       method === "PATCH" &&
-      url.searchParams.get("version") !== "eq." + database.row?.version
+      url.searchParams.get("version") !== "eq." + database[key]?.version
     )
       return json([]);
-    database.row = { version: payload.version, data: payload.data };
+    database[key] = { version: payload.version, data: payload.data };
     if (database.loseResponse) {
       database.loseResponse = false;
       return route.abort("failed");
@@ -493,5 +502,248 @@ test(
     );
     assert.equal(await b.locator("#ledgerShell").isVisible(), true);
     assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  "Weekly Life Planner preserves legacy backups, shares sign-in, and isolates cloud data",
+  { timeout: 90000 },
+  async (t) => {
+    const origin = await serveArtifact(t);
+    const browser = await chromium.launch({
+      executablePath: process.env.LEDGER_CHROME,
+    });
+    t.after(() => browser.close());
+    const desktop = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const phone = await browser.newContext(devices["iPhone 13"]);
+    const a = await desktop.newPage();
+    const b = await phone.newPage();
+    const running = { version: crypto.randomUUID(), data: emptyLedger() };
+    const database = {
+      row: structuredClone(running),
+      weekly: null,
+      requests: 0,
+    };
+    for (const context of [desktop, phone]) {
+      await context.route(origin + "shared/config.js", (route) =>
+        route.fulfill({
+          contentType: "application/javascript",
+          body: `export const supabaseUrl = '${cloud}'; export const supabasePublishableKey = 'sb_publishable_synthetic';`,
+        }),
+      );
+      await intercept(context, database);
+    }
+    for (const page of [a, b]) page.setDefaultTimeout(7500);
+
+    await a.goto(origin);
+    await a.getByRole("link", { name: /Weekly Life Planner/ }).click();
+    await a.getByRole("button", { name: "Sign in" }).waitFor();
+    assert.equal(await a.locator("#planner").isVisible(), false);
+    assert.equal(database.requests, 0);
+    await login(a);
+    await status(a, /Ready/);
+    const today = await dateOn(a);
+    const week = monday(today);
+    const earlier = new Date(week + "T12:00:00Z");
+    earlier.setUTCDate(earlier.getUTCDate() - 7);
+    const past = earlier.toISOString().slice(0, 10);
+    const plan = blankWeek();
+    const previous = blankWeek();
+    const template = blankWeek();
+    plan[0].fill("synthetic-area", 12, 16);
+    previous[3].fill("synthetic-area", 40, 48);
+    template[2].fill("synthetic-area", 24, 36);
+    const legacy = {
+      categories: [
+        {
+          id: "synthetic-area",
+          name: "Synthetic activity",
+          color: "#b1d6c3",
+          target: 2,
+          rule: "min",
+        },
+        {
+          id: "synthetic-other",
+          name: "Synthetic second area",
+          color: "#e5acd1",
+          target: null,
+          rule: "none",
+        },
+      ],
+      template,
+      weeks: { [week]: plan, [past]: previous },
+      active: week,
+    };
+    const file = {
+      name: "synthetic-legacy-planner.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(legacy)),
+    };
+
+    const delayedRead = Promise.withResolvers();
+    database.readBarrier = delayedRead.promise;
+    await a.evaluate(() => dispatchEvent(new Event("focus")));
+    await status(a, "Synchronising…");
+    await click(a, "Import JSON backup");
+    const dialog = a.getByRole("dialog", { name: "Import JSON backup" });
+    await dialog
+      .getByLabel("Weekly Life Planner backup file")
+      .setInputFiles(file);
+    await dialog.getByText("Backup validated.", { exact: false }).waitFor();
+    assert.equal(
+      await dialog.getByRole("button", { name: "Replace planner" }).isEnabled(),
+      false,
+    );
+    assert.equal(database.weekly, null);
+    delayedRead.resolve();
+    delete database.readBarrier;
+    await click(a, "Replace planner");
+    await status(a, "Saved to cloud");
+    assert.deepEqual(database.weekly.data, readPlanner(legacy));
+    assert.deepEqual(database.row, running);
+
+    await a.reload();
+    await status(a, "Saved to cloud");
+    assert.deepEqual(
+      JSON.parse(await download(a, "Export JSON backup")),
+      legacy,
+    );
+    assert.equal(await a.locator("#allocated").textContent(), "1h");
+    assert.equal(await a.locator("#free").textContent(), "167h");
+    assert.equal(
+      await a.locator("#hrs-synthetic-area").getAttribute("class"),
+      "hours bad",
+    );
+    await click(a, "Previous week");
+    assert.equal(await a.locator("#date").inputValue(), past);
+    assert.equal(await a.locator("#allocated").textContent(), "2h");
+    await a.reload();
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#date").inputValue(), past);
+    assert.equal(database.weekly.data.active, week);
+    await click(a, "Next week");
+
+    await a.getByText("Edit areas and targets", { exact: true }).click();
+    const area = a
+      .locator("fieldset")
+      .filter({ hasText: "Synthetic activity" });
+    await area.getByLabel("Daily target type").selectOption("min");
+    await area.getByLabel("Daily target hours").fill("1");
+    await area.getByLabel("Daily target hours").press("Tab");
+    await status(a, "Saved to cloud");
+    assert.match(
+      await a.locator("#daily-synthetic-area").textContent(),
+      /Monday: 1h/,
+    );
+    assert.match(
+      await a.locator("#daily-synthetic-area").getAttribute("class"),
+      /good/,
+    );
+
+    const block = a.locator("#col0 .block");
+    await block.scrollIntoViewIfNeeded();
+    const moveFrom = await block.boundingBox();
+    const nextDay = await a.locator("#col1").boundingBox();
+    await a.mouse.move(moveFrom.x + 10, moveFrom.y + moveFrom.height / 2);
+    await a.mouse.down();
+    await a.mouse.move(nextDay.x + 10, moveFrom.y + moveFrom.height / 2 + 22, {
+      steps: 4,
+    });
+    await a.mouse.up();
+    await status(a, "Saved to cloud");
+    assert.equal(database.weekly.data.weeks[week][0].filter(Boolean).length, 0);
+    assert.equal(database.weekly.data.weeks[week][1].filter(Boolean).length, 4);
+    const handle = a.locator("#col1 .resize.bottom");
+    const edge = await handle.boundingBox();
+    await a.mouse.move(edge.x + 12, edge.y + edge.height / 2);
+    await a.mouse.down();
+    await a.mouse.move(edge.x + 12, edge.y + edge.height / 2 + 22, {
+      steps: 3,
+    });
+    await a.mouse.up();
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#allocated").textContent(), "1.5h");
+
+    const emptyDay = a.locator("#col2");
+    await emptyDay.click({ position: { x: 8, y: 120 } });
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#allocated").textContent(), "1.75h");
+    await click(a, "Eraser");
+    await emptyDay.locator(".block").click();
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#allocated").textContent(), "1.5h");
+
+    a.once("dialog", (native) => native.accept());
+    await click(a, "Save as template");
+    await status(a, "Saved to cloud");
+    await click(a, "Next week");
+    a.once("dialog", (native) => native.accept());
+    await click(a, "Clear week");
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#allocated").textContent(), "0h");
+    a.once("dialog", (native) => native.accept());
+    await click(a, "Apply template");
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#allocated").textContent(), "1.5h");
+
+    await a.getByRole("link", { name: "Running Ledger" }).click();
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#loginForm").isVisible(), false);
+    await a.getByRole("link", { name: "Personal Tools" }).click();
+    await a.getByRole("link", { name: /Weekly Life Planner/ }).click();
+    await status(a, "Saved to cloud");
+    assert.equal(await a.locator("#loginForm").isVisible(), false);
+    assert.deepEqual(database.row, running);
+
+    await b.goto(origin + "weekly/");
+    await login(b);
+    await status(b, "Saved to cloud");
+    assert.equal(
+      await b.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    assert.equal(
+      await a.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    assert.equal(await b.locator("#allocated").textContent(), "1.5h");
+
+    await a.locator("#day").selectOption("2");
+    await a.locator("#start").fill("11:00");
+    await a.locator("#end").fill("12:00");
+    await click(a, "Allocate time");
+    await status(a, "Saved to cloud");
+    await b.evaluate(() => document.getElementById("form").requestSubmit());
+    await status(b, /Another device/);
+    b.once("dialog", (native) => native.accept());
+    await click(b, "Use cloud copy");
+    await status(b, "Saved to cloud");
+    assert.equal(await b.locator("#allocated").textContent(), "2.5h");
+
+    database.failWrite = true;
+    await b.locator("#day").selectOption("4");
+    await b.locator("#start").fill("08:00");
+    await b.locator("#end").fill("09:00");
+    await click(b, "Allocate time");
+    await status(b, /Save failed/);
+    assert.equal(await b.locator("#allocated").textContent(), "3.5h");
+    database.failWrite = false;
+    await click(b, "Retry");
+    await status(b, "Saved to cloud");
+    await a.evaluate(() => dispatchEvent(new Event("focus")));
+    await a.waitForFunction(
+      () => document.getElementById("allocated").textContent === "3.5h",
+    );
+    assert.deepEqual(database.row, running);
+
+    await click(b, "Sign out");
+    await b.getByRole("button", { name: "Sign in" }).waitFor();
+    assert.equal(await b.locator("#calendar").textContent(), "");
   },
 );
