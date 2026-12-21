@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#203831">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://*.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Running Ledger</title>
+  <link rel="stylesheet" href="../shared/styles.css">
+  <link rel="stylesheet" href="./ledger.css">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <script type="module" src="./start.js"></script>
+</head>
+<body>
+  <main class="site-panel" id="signIn">
+    <a href="../">Personal Tools</a>
+    <h1>Running Ledger</h1>
+    <form id="loginForm" class="card" hidden>
+      <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+      <button class="primary" type="submit">Sign in</button>
+    </form>
+    <p id="authStatus" role="status">Starting Running Ledger…</p>
+  </main>
+  <div id="ledgerShell" class="app" hidden>
+    <aside class="side">
+      <div class="brand"><div class="brandmark" aria-hidden="true">↗</div>Running Ledger</div>
+      <nav class="nav" id="nav" aria-label="Running Ledger"></nav>
+      <div class="account">
+        <a href="../">Personal Tools</a>
+        <button id="logout" type="button">Sign out</button>
+      </div>
+    </aside>
+    <section class="workspace">
+      <div class="sync-banner" aria-label="Cloud synchronisation">
+        <span role="status" id="saveState"></span>
+        <div class="actions">
+          <button type="button" id="retry" hidden>Retry</button>
+          <button type="button" id="cloudCopy" hidden>Use cloud copy</button>
+          <button type="button" id="localCopy" hidden>Keep this device’s copy</button>
+          <button type="button" id="recoveryBackup" hidden>Export backup</button>
+        </div>
+      </div>
+      <main class="main" id="main"></main>
+    </section>
+  </div>
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Edit"><div class="dialog" id="dialog"></div></div>
+  <div class="toast" id="toast" role="status"></div>
+  <input type="file" id="backupFile" accept=".json,application/json" hidden>
+  <noscript>Enable JavaScript to sign in and open Running Ledger.</noscript>
+</body>
+</html>
