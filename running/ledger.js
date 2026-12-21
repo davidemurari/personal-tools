@@ -1494,7 +1494,10 @@ function bind() {
             );
             break;
           case "importJSON":
-            document.getElementById("backupFile").click();
+            if (importing) break;
+            // The native picker can return focus before delivering the file.
+            importing = true;
+            backup.click();
             break;
           case "exportCSV":
             exportCSV();
@@ -1749,13 +1752,19 @@ modal.addEventListener(
 );
 main.addEventListener("drop", allowEditing, true);
 
+function finishImport() {
+  importing = false;
+  void connection?.refresh();
+}
+
+backup.addEventListener("cancel", finishImport);
 backup.onchange = async (event) => {
-  const file = event.target.files[0];
-  event.target.value = "";
-  if (!file || !allowEditing(event)) return;
+  const file = backup.files[0];
+  backup.value = "";
   const active = connection;
   importing = true;
   try {
+    if (!file || !allowEditing(event)) return;
     const data = readBackup(JSON.parse(await file.text()));
     if (connection !== active || !allowEditing(event)) return;
     if (
@@ -1774,7 +1783,7 @@ backup.onchange = async (event) => {
         "Could not import this file. Select a valid Running Ledger JSON backup.",
       );
   } finally {
-    if (connection === active) importing = false;
+    if (connection === active) finishImport();
   }
 };
 

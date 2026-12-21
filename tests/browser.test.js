@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { chromium, devices } from "playwright";
 import { sampleLedger } from "./fixture.js";
+import { readBackup } from "../running/backup.js";
 
 const cloud = "https://synthetic-project.supabase.co";
 const sdk =
@@ -71,7 +72,10 @@ async function intercept(context, database) {
       return json({ message: "Unexpected request" }, 404);
 
     database.requests++;
-    if (method === "GET") return json(database.row ? [database.row] : []);
+    if (method === "GET") {
+      await database.readBarrier;
+      return json(database.row ? [database.row] : []);
+    }
     if (database.failWrite) return json({ message: "Synthetic failure" }, 400);
     const payload = req.postDataJSON();
     if (method === "POST" && database.row)
@@ -241,10 +245,43 @@ test(
     await a.waitForTimeout(100);
     assert.equal(database.row, null);
 
-    a.once("dialog", (dialog) => dialog.accept());
-    await a.locator("#backupFile").setInputFiles(file);
+    const canceledChooser = a.waitForEvent("filechooser");
+    await click(a, "Import JSON backup");
+    await canceledChooser;
+    const resumedRead = a.waitForRequest(
+      (request) =>
+        request.method() === "GET" &&
+        new URL(request.url()).pathname === "/rest/v1/app_documents",
+    );
+    await a.locator("#backupFile").dispatchEvent("cancel");
+    await resumedRead;
+    await status(a, /Ready/);
+
+    const chooserEvent = a.waitForEvent("filechooser");
+    await click(a, "Import JSON backup");
+    const chooser = await chooserEvent;
+    // Returning from a native file picker can focus the page before change fires.
+    const readBarrier = Promise.withResolvers();
+    database.readBarrier = readBarrier.promise;
+    await a.evaluate(() => dispatchEvent(new Event("focus")));
+    const confirmation = a.waitForEvent("dialog");
+    await chooser.setFiles(file);
+    try {
+      await (await confirmation).accept();
+    } finally {
+      readBarrier.resolve();
+      delete database.readBarrier;
+    }
     await status(a, "Saved to cloud");
-    assert.equal(database.row.data.sessions.length, 7);
+    assert.deepEqual(database.row.data, readBackup(data));
+
+    await a.reload();
+    await status(a, "Saved to cloud");
+    await nav(a, "Settings & data");
+    assert.deepEqual(
+      JSON.parse(await download(a, "Export JSON backup")),
+      readBackup(data),
+    );
 
     await nav(a, "Planner");
     assert.deepEqual(
