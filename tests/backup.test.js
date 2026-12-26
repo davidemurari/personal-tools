@@ -93,9 +93,26 @@ function syntheticStrengthSession(type, date, saved = "") {
   };
 }
 
-test("A/B workouts combine the original exercises and rotate by completion date", () => {
-  assert.deepEqual(plan.A.ex, [...plan[1].ex, ...plan[2].ex]);
-  assert.deepEqual(plan.B.ex, [...plan[3].ex, ...plan[4].ex]);
+test("A/B workouts use the requested sets and reps and rotate by completion date", () => {
+  const prescription = (type) =>
+    plan[type].ex.map(([, name, sets, , reps]) => [name, sets, reps]);
+  assert.deepEqual(prescription("A"), [
+    ["Barbell back squats", 4, 5],
+    ["Bulgarian split squats", 3, 6],
+    ["Single-leg hip thrusts", 2, 8],
+    ["Bench press", 4, 8],
+    ["Shoulder press", 3, 8],
+    ["Pallof press", 3, 10],
+    ["Standing calf raises", 3, 10],
+  ]);
+  assert.deepEqual(prescription("B"), [
+    ["Romanian deadlifts", 3, 6],
+    ["Leg curls", 3, 10],
+    ["Single-leg bent-knee calf raises", 3, 15],
+    ["Pull-ups", 4, 6],
+    ["Dumbbell rows", 3, 8],
+    ["Hanging knee raises", 3, 10],
+  ]);
   assert.deepEqual(rotation([]), { last: null, next: "A" });
   for (const [type, next] of [
     ["A", "B"],
@@ -166,9 +183,23 @@ test("original Strength Log backups merge by ID and preserve incomplete draft fi
     mergeBackup(imported, { sessions: [newer], draft: null }, false).sessions,
     [newer],
   );
+  const previous = (type, days) => ({
+    ...syntheticStrengthSession(type, "2024-07-01"),
+    id: "synthetic-previous-" + type,
+    exercises: days.flatMap(
+      (day) => syntheticStrengthSession(day, "2024-07-01").exercises,
+    ),
+  });
+  const historicalA = previous("A", ["1", "2"]);
+  const historicalB = previous("B", ["3", "4"]);
   const mixedHistory = {
-    sessions: [completed, syntheticStrengthSession("A", "2024-07-01")],
-    draft: syntheticStrengthSession("B", "2024-07-02"),
+    sessions: [
+      completed,
+      historicalA,
+      syntheticStrengthSession("A", "2024-07-01"),
+      historicalB,
+    ],
+    draft: historicalB,
   };
   assert.deepEqual(
     readStrengthBackup({
@@ -177,6 +208,12 @@ test("original Strength Log backups merge by ID and preserve incomplete draft fi
       ...mixedHistory,
     }),
     mixedHistory,
+  );
+  assert.deepEqual(
+    completeDraft(historicalB, "2024-07-01T10:00:00Z").exercises.map(
+      ({ id }) => id,
+    ),
+    historicalB.exercises.map(({ id }) => id),
   );
   assert.throws(() =>
     readStrengthBackup({ ...legacy, program: "different-program" }),

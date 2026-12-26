@@ -42,16 +42,64 @@ const legacyPlan = {
 
 export const workoutTypes = ["A", "B"];
 const legacyType = { 1: "A", 2: "A", 3: "B", 4: "B" };
+const previousWorkouts = {
+  A: [...legacyPlan[1].ex, ...legacyPlan[2].ex],
+  B: [...legacyPlan[3].ex, ...legacyPlan[4].ex],
+};
 export const plan = {
   ...legacyPlan,
-  A: { ex: [...legacyPlan[1].ex, ...legacyPlan[2].ex] },
-  B: { ex: [...legacyPlan[3].ex, ...legacyPlan[4].ex] },
+  A: {
+    ex: [
+      ["barbell-back-squat", "Barbell back squats", 4, "5", 5],
+      [
+        "bulgarian-split-squat",
+        "Bulgarian split squats",
+        3,
+        "6 each leg",
+        6,
+        "side",
+      ],
+      [
+        "single-leg-hip-thrust",
+        "Single-leg hip thrusts",
+        2,
+        "8 each leg",
+        8,
+        "side",
+      ],
+      ["bench-press", "Bench press", 4, "8", 8],
+      ["overhead-press", "Shoulder press", 3, "8", 8],
+      ["pallof-press", "Pallof press", 3, "10 each side", 10, "each-side"],
+      ["standing-calf-raise", "Standing calf raises", 3, "10", 10],
+    ],
+  },
+  B: {
+    ex: [
+      ["romanian-deadlift", "Romanian deadlifts", 3, "6", 6],
+      ["leg-curl", "Leg curls", 3, "10", 10],
+      [
+        "single-leg-bent-knee-calf-raise",
+        "Single-leg bent-knee calf raises",
+        3,
+        "15 each leg",
+        15,
+        "side",
+      ],
+      ["pull-up", "Pull-ups", 4, "6", 6, "bw"],
+      ["dumbbell-row", "Dumbbell rows", 3, "8", 8],
+      ["hanging-knee-raise", "Hanging knee raises", 3, "10", 10, "bw"],
+    ],
+  },
 };
 export const workoutLabel = (type) =>
   workoutTypes.includes(type)
     ? `Workout ${type}`
     : `Day ${type} · ${legacyPlan[type].name}`;
-export const all = Object.values(legacyPlan).flatMap(({ ex }) => ex);
+export const programmeExercises = workoutTypes.flatMap((type) => plan[type].ex);
+export const all = [
+  ...programmeExercises,
+  ...Object.values(legacyPlan).flatMap(({ ex }) => ex),
+];
 export const lookup = (id) => all.find((exercise) => exercise[0] === id);
 export const emptyStrength = () => ({ sessions: [], draft: null });
 export const completed = (session) =>
@@ -98,6 +146,10 @@ const calendarDate = (value) => {
 const validReps = (set) =>
   Number.isInteger(Number(set.reps)) && Number(set.reps) > 0;
 
+const matchesWorkout = (exercises, definition) =>
+  definition?.length === exercises.length &&
+  exercises.every((exercise, index) => exercise?.id === definition[index][0]);
+
 export function validSession(session, draft = false) {
   if (
     !object(session) ||
@@ -109,16 +161,17 @@ export function validSession(session, draft = false) {
     typeof session.saved !== "string" ||
     typeof session.note !== "string" ||
     !Array.isArray(session.exercises) ||
-    session.exercises.length !== plan[session.type].ex.length
+    !(
+      matchesWorkout(session.exercises, plan[session.type].ex) ||
+      matchesWorkout(session.exercises, previousWorkouts[session.type])
+    )
   )
     return false;
 
   return (
-    session.exercises.every((exercise, index) => {
-      const programmed = plan[session.type].ex[index];
+    session.exercises.every((exercise) => {
       return (
         object(exercise) &&
-        exercise.id === programmed[0] &&
         Array.isArray(exercise.sets) &&
         exercise.sets.every(
           (set) =>
@@ -162,7 +215,7 @@ export function readStrength(data) {
       data.sessions.length ||
     (data.draft != null && !validSession(data.draft, true))
   ) {
-    throw new Error("Unsupported or invalid four-day Strength Log data.");
+    throw new Error("Unsupported or invalid Strength Log data.");
   }
   return { sessions: data.sessions, draft: data.draft ?? null };
 }

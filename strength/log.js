@@ -6,13 +6,14 @@ import {
   lookup,
   mergeBackup,
   plan,
+  programmeExercises,
   readBackup,
   rotation,
   sortedSessions,
   total,
   workoutLabel,
   workoutTypes,
-} from "./model.js?v=2";
+} from "./model.js?v=3";
 
 const $ = (id) => document.getElementById(id);
 const app = $("app");
@@ -75,7 +76,8 @@ export function clearStrength() {
   app.replaceChildren();
   navigation.replaceChildren();
   navigation.hidden = true;
-  $("subtitle").textContent = "Two workouts · 12 exercises";
+  $("subtitle").textContent =
+    `Two workouts · ${programmeExercises.length} exercises`;
   clearTimeout(timer);
   $("toast").textContent = "";
   $("toast").classList.add("hidden");
@@ -142,7 +144,7 @@ function newDraft(day) {
             previous?.sets[Math.min(index, previous.sets.length - 1)];
           return {
             load: prior?.load ?? (["bw", "time"].includes(mode) ? "0" : ""),
-            reps: prior?.reps ?? String(reps),
+            reps: String(reps),
             done: false,
           };
         }),
@@ -153,13 +155,19 @@ function newDraft(day) {
   go("workout");
 }
 const countLabel = (e) =>
-  e[5] === "time" ? "Seconds" : e[5] === "side" ? "Reps / leg" : "Reps";
+  e[5] === "time"
+    ? "Seconds"
+    : e[5] === "side"
+      ? "Reps / leg"
+      : e[5] === "each-side"
+        ? "Reps / side"
+        : "Reps";
 const weightLabel = (e) =>
   e[5] === "time" ? "Added kg" : e[5] === "bw" ? "Extra kg" : "Load kg";
 const loadText = (e, x) =>
   x.load === "" || x.load === null ? "—" : `${x.load} kg`;
 const setText = (e, x) =>
-  `${loadText(e, x)} × ${x.reps}${e[5] === "time" ? " s/side" : e[5] === "side" ? " / leg" : ""}`;
+  `${loadText(e, x)} × ${x.reps}${e[5] === "time" ? " s/side" : e[5] === "side" ? " / leg" : e[5] === "each-side" ? " / side" : ""}`;
 const icons = {
   home: '<path d="M3 10l9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/>',
   history:
@@ -197,7 +205,7 @@ function render() {
   $("subtitle").textContent =
     screen === "workout"
       ? "Log working sets · weights in kg"
-      : "Two workouts · 12 exercises";
+      : `Two workouts · ${programmeExercises.length} exercises`;
   ({ home, workout, history, detail, stats, data: dataPage })[screen]();
   updateControls();
 }
@@ -338,7 +346,7 @@ function rotationBanner() {
     <p class="tiny muted">Last completed</p><p id="lastWorkout">${lastText}</p>
     <p class="tiny muted topspace">Next suggested</p>
     <h3 id="nextWorkout">${workoutLabel(next)}</h3>
-    <ul class="rotation-exercises">${plan[next].ex.map((exercise) => `<li>${exercise[1]}</li>`).join("")}</ul>
+    <ul class="rotation-exercises">${plan[next].ex.map((exercise) => `<li>${exercise[1]} · ${exercise[2]} × ${exercise[3]}</li>`).join("")}</ul>
     ${draft?.type === next ? "" : `<button class="btn ${draft ? "subtle" : "primary"} wide" data-start="${next}">Start suggested workout</button>`}
   </section>`;
 }

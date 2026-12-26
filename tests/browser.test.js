@@ -848,14 +848,14 @@ test(
     );
     await a
       .locator(".rotation")
-      .getByText("Walking lunges", { exact: true })
+      .getByText("Barbell back squats · 4 × 5", { exact: true })
       .waitFor();
 
     assert.deepEqual(await a.locator(".session b").allTextContents(), [
       "Workout A",
       "Workout B",
     ]);
-    assert.equal(await a.locator(".rotation-exercises li").count(), 6);
+    assert.equal(await a.locator(".rotation-exercises li").count(), 7);
     await click(a, "Start suggested workout");
     await status(a, "Saved to cloud");
     assert.equal(database.strength.data.draft.type, "A");
@@ -999,10 +999,15 @@ test(
     await a.locator('.session[data-start="A"]').click();
     await status(a, "Saved to cloud");
     assert.equal(
-      await a.getByLabel("Lat pulldowns set 1 load").inputValue(),
-      "15.5",
+      await a.getByLabel("Barbell back squats set 1 load").inputValue(),
+      "",
     );
-    await a.getByText("Last: 15.5 kg × 10", { exact: true }).waitFor();
+    assert.equal(
+      await a
+        .getByLabel("Barbell back squats set 1 Reps", { exact: true })
+        .inputValue(),
+      "5",
+    );
 
     await b.goto(origin + "strength/");
     await status(b, "Saved to cloud");
@@ -1026,12 +1031,12 @@ test(
     );
 
     database.failWrite = true;
-    await b.getByLabel("Lat pulldowns set 1 load").fill("37.5");
+    await b.getByLabel("Barbell back squats set 1 load").fill("37.5");
     await status(b, /Save failed/);
     const recovered = JSON.parse(await download(b, "Export backup"));
     assert.equal(
       recovered.draft.exercises.find(
-        (exercise) => exercise.id === "lat-pulldown",
+        (exercise) => exercise.id === "barbell-back-squat",
       ).sets[0].load,
       "37.5",
     );
@@ -1040,7 +1045,7 @@ test(
     await status(b, "Saved to cloud");
     assert.equal(
       database.strength.data.draft.exercises.find(
-        (exercise) => exercise.id === "lat-pulldown",
+        (exercise) => exercise.id === "barbell-back-squat",
       ).sets[0].load,
       "37.5",
     );
@@ -1055,7 +1060,7 @@ test(
 
     await click(b, "Train");
     await b.getByRole("button", { name: /Resume Workout A/ }).click();
-    await b.getByLabel("Complete Lat pulldowns set 1").check();
+    await b.getByLabel("Complete Barbell back squats set 1").check();
     b.once("dialog", (dialog) => dialog.accept());
     await click(b, "Save workout");
     await status(b, "Saved to cloud");
@@ -1064,7 +1069,7 @@ test(
     await click(b, "Start suggested workout");
     await status(b, "Saved to cloud");
     assert.equal(database.strength.data.draft.exercises.length, 6);
-    await b.getByLabel("Complete Hip thrusts set 1").check();
+    await b.getByLabel("Complete Romanian deadlifts set 1").check();
     b.once("dialog", (dialog) => dialog.accept());
     await click(b, "Save workout");
     await status(b, "Saved to cloud");
