@@ -93,13 +93,17 @@ function syntheticStrengthSession(type, date, saved = "") {
   };
 }
 
-test("four-day rotation uses workout dates, excludes drafts, and wraps from Day 4", () => {
-  assert.deepEqual(rotation([]), { last: null, next: "1" });
+test("A/B workouts combine the original exercises and rotate by completion date", () => {
+  assert.deepEqual(plan.A.ex, [...plan[1].ex, ...plan[2].ex]);
+  assert.deepEqual(plan.B.ex, [...plan[3].ex, ...plan[4].ex]);
+  assert.deepEqual(rotation([]), { last: null, next: "A" });
   for (const [type, next] of [
-    ["1", "2"],
-    ["2", "3"],
-    ["3", "4"],
-    ["4", "1"],
+    ["A", "B"],
+    ["B", "A"],
+    ["1", "B"],
+    ["2", "B"],
+    ["3", "A"],
+    ["4", "A"],
   ]) {
     const current = syntheticStrengthSession(
       type,
@@ -119,11 +123,14 @@ test("four-day rotation uses workout dates, excludes drafts, and wraps from Day 
     "2024-12-01T09:00:00Z",
   );
   const timestampLater = syntheticStrengthSession(
-    "2",
+    "B",
     "2024-12-01",
     "2024-12-01T10:00:00Z",
   );
-  assert.equal(rotation([timestampEarlier, timestampLater]).next, "3");
+  assert.deepEqual(rotation([timestampEarlier, timestampLater]), {
+    last: timestampLater,
+    next: "A",
+  });
 });
 
 test("original Strength Log backups merge by ID and preserve incomplete draft fields", () => {
@@ -158,6 +165,18 @@ test("original Strength Log backups merge by ID and preserve incomplete draft fi
   assert.deepEqual(
     mergeBackup(imported, { sessions: [newer], draft: null }, false).sessions,
     [newer],
+  );
+  const mixedHistory = {
+    sessions: [completed, syntheticStrengthSession("A", "2024-07-01")],
+    draft: syntheticStrengthSession("B", "2024-07-02"),
+  };
+  assert.deepEqual(
+    readStrengthBackup({
+      version: 2,
+      program: "two-day-strength",
+      ...mixedHistory,
+    }),
+    mixedHistory,
   );
   assert.throws(() =>
     readStrengthBackup({ ...legacy, program: "different-program" }),

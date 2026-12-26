@@ -841,10 +841,7 @@ test(
     assert.equal(database.requests, 0);
     await login(a);
     await status(a, /Ready/);
-    assert.equal(
-      await a.locator("#nextWorkout").textContent(),
-      "Day 1 · Lower body",
-    );
+    assert.equal(await a.locator("#nextWorkout").textContent(), "Workout A");
     assert.equal(
       await a.locator("#lastWorkout").textContent(),
       "No completed workouts yet",
@@ -854,9 +851,14 @@ test(
       .getByText("Walking lunges", { exact: true })
       .waitFor();
 
+    assert.deepEqual(await a.locator(".session b").allTextContents(), [
+      "Workout A",
+      "Workout B",
+    ]);
+    assert.equal(await a.locator(".rotation-exercises li").count(), 6);
     await click(a, "Start suggested workout");
     await status(a, "Saved to cloud");
-    assert.equal(database.strength.data.draft.type, "1");
+    assert.equal(database.strength.data.draft.type, "A");
     a.once("dialog", (dialog) => dialog.accept());
     await click(a, "Discard");
     await status(a, "Saved to cloud");
@@ -870,7 +872,7 @@ test(
     await click(a, "Import backup (.json)");
     const importDialog = a.getByRole("dialog", { name: "Import JSON backup" });
     await importDialog
-      .getByLabel("Four-day Strength Log backup")
+      .getByLabel("Strength Log backup file")
       .setInputFiles(file);
     await importDialog
       .getByText("Backup validated", { exact: false })
@@ -893,10 +895,7 @@ test(
       await a.locator("#lastWorkout").textContent(),
       "Day 4 · Lower & upper · 21 Jan 2025",
     );
-    assert.equal(
-      await a.locator("#nextWorkout").textContent(),
-      "Day 1 · Lower body",
-    );
+    assert.equal(await a.locator("#nextWorkout").textContent(), "Workout A");
     await a
       .locator(".rotation")
       .getByRole("button", { name: /Resume Day 3/ })
@@ -961,10 +960,7 @@ test(
       await b.locator("#lastWorkout").textContent(),
       "Day 3 · Lower body · 30 Jan 2025",
     );
-    assert.equal(
-      await b.locator("#nextWorkout").textContent(),
-      "Day 4 · Lower & upper",
-    );
+    assert.equal(await b.locator("#nextWorkout").textContent(), "Workout A");
     assert.equal(database.strength.data.draft, null);
     await click(b, "Progress");
     await b.getByLabel("Exercise", { exact: true }).selectOption("hip-thrust");
@@ -984,10 +980,7 @@ test(
     await click(a, "Save workout");
     await status(a, "Saved to cloud");
     await click(a, "Train");
-    assert.equal(
-      await a.locator("#nextWorkout").textContent(),
-      "Day 1 · Lower body",
-    );
+    assert.equal(await a.locator("#nextWorkout").textContent(), "Workout A");
     await a
       .getByRole("navigation", { name: "Strength Log" })
       .getByRole("button", { name: "History" })
@@ -1001,12 +994,9 @@ test(
       await a.locator("#lastWorkout").textContent(),
       "Day 2 · Upper body · 10 Jan 2025",
     );
-    assert.equal(
-      await a.locator("#nextWorkout").textContent(),
-      "Day 3 · Lower body",
-    );
+    assert.equal(await a.locator("#nextWorkout").textContent(), "Workout B");
 
-    await a.locator('[data-start="2"]').click();
+    await a.locator('.session[data-start="A"]').click();
     await status(a, "Saved to cloud");
     assert.equal(
       await a.getByLabel("Lat pulldowns set 1 load").inputValue(),
@@ -1016,7 +1006,7 @@ test(
 
     await b.goto(origin + "strength/");
     await status(b, "Saved to cloud");
-    await b.getByRole("button", { name: /Resume Day 2/ }).click();
+    await b.getByRole("button", { name: /Resume Workout A/ }).click();
     await a
       .getByLabel("Session notes", { exact: false })
       .fill("Synthetic edit from device A");
@@ -1039,12 +1029,19 @@ test(
     await b.getByLabel("Lat pulldowns set 1 load").fill("37.5");
     await status(b, /Save failed/);
     const recovered = JSON.parse(await download(b, "Export backup"));
-    assert.equal(recovered.draft.exercises[0].sets[0].load, "37.5");
+    assert.equal(
+      recovered.draft.exercises.find(
+        (exercise) => exercise.id === "lat-pulldown",
+      ).sets[0].load,
+      "37.5",
+    );
     database.failWrite = false;
     await click(b, "Retry");
     await status(b, "Saved to cloud");
     assert.equal(
-      database.strength.data.draft.exercises[0].sets[0].load,
+      database.strength.data.draft.exercises.find(
+        (exercise) => exercise.id === "lat-pulldown",
+      ).sets[0].load,
       "37.5",
     );
 
@@ -1055,6 +1052,24 @@ test(
     assert.doesNotMatch(csv, /37\.5/);
     assert.deepEqual(database.row, running);
     assert.deepEqual(database.weekly, weekly);
+
+    await click(b, "Train");
+    await b.getByRole("button", { name: /Resume Workout A/ }).click();
+    await b.getByLabel("Complete Lat pulldowns set 1").check();
+    b.once("dialog", (dialog) => dialog.accept());
+    await click(b, "Save workout");
+    await status(b, "Saved to cloud");
+    await click(b, "Train");
+    assert.equal(await b.locator("#nextWorkout").textContent(), "Workout B");
+    await click(b, "Start suggested workout");
+    await status(b, "Saved to cloud");
+    assert.equal(database.strength.data.draft.exercises.length, 6);
+    await b.getByLabel("Complete Hip thrusts set 1").check();
+    b.once("dialog", (dialog) => dialog.accept());
+    await click(b, "Save workout");
+    await status(b, "Saved to cloud");
+    await click(b, "Train");
+    assert.equal(await b.locator("#nextWorkout").textContent(), "Workout A");
 
     await click(b, "Sign out");
     await b.getByRole("button", { name: "Sign in" }).waitFor();

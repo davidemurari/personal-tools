@@ -1,7 +1,6 @@
-export const plan = {
+const legacyPlan = {
   1: {
     name: "Lower body",
-    desc: "Hack squats · lunges · kick backs",
     ex: [
       ["hack-squat", "Hack squats", 3, "10", 10],
       ["walking-lunge", "Walking lunges", 3, "10 each leg", 10, "side"],
@@ -17,7 +16,6 @@ export const plan = {
   },
   2: {
     name: "Upper body",
-    desc: "Pulldowns · shoulder press · chest press",
     ex: [
       ["lat-pulldown", "Lat pulldowns", 3, "10", 10],
       ["shoulder-press", "Seated shoulder press", 3, "10", 10],
@@ -26,7 +24,6 @@ export const plan = {
   },
   3: {
     name: "Lower body",
-    desc: "Hip thrusts · kickbacks · hamstring curls",
     ex: [
       ["hip-thrust", "Hip thrusts", 3, "10", 10],
       ["cable-kickback", "Cable kickbacks", 2, "10 each leg", 10, "side"],
@@ -35,7 +32,6 @@ export const plan = {
   },
   4: {
     name: "Lower & upper",
-    desc: "Leg press · hip abductor · bicep curls",
     ex: [
       ["leg-press", "Leg press", 3, "10", 10],
       ["hip-abductor", "Hip abductor machine", 3, "10", 10],
@@ -44,8 +40,18 @@ export const plan = {
   },
 };
 
-export const days = Object.keys(plan);
-export const all = Object.values(plan).flatMap(({ ex }) => ex);
+export const workoutTypes = ["A", "B"];
+const legacyType = { 1: "A", 2: "A", 3: "B", 4: "B" };
+export const plan = {
+  ...legacyPlan,
+  A: { ex: [...legacyPlan[1].ex, ...legacyPlan[2].ex] },
+  B: { ex: [...legacyPlan[3].ex, ...legacyPlan[4].ex] },
+};
+export const workoutLabel = (type) =>
+  workoutTypes.includes(type)
+    ? `Workout ${type}`
+    : `Day ${type} · ${legacyPlan[type].name}`;
+export const all = Object.values(legacyPlan).flatMap(({ ex }) => ex);
 export const lookup = (id) => all.find((exercise) => exercise[0] === id);
 export const emptyStrength = () => ({ sessions: [], draft: null });
 export const completed = (session) =>
@@ -70,9 +76,8 @@ export function sortedSessions(sessions) {
 export function rotation(sessions) {
   const last =
     sortedSessions(sessions).find((session) => completed(session) > 0) ?? null;
-  const next = last
-    ? days[(days.indexOf(last.type) + 1) % days.length]
-    : days[0];
+  const lastType = last && (legacyType[last.type] ?? last.type);
+  const next = lastType === "A" ? "B" : "A";
   return { last, next };
 }
 
@@ -98,7 +103,8 @@ export function validSession(session, draft = false) {
     !object(session) ||
     typeof session.id !== "string" ||
     !session.id ||
-    !days.includes(session.type) ||
+    typeof session.type !== "string" ||
+    !Object.hasOwn(plan, session.type) ||
     !(calendarDate(session.date) || (draft && session.date === "")) ||
     typeof session.saved !== "string" ||
     typeof session.note !== "string" ||
@@ -162,15 +168,21 @@ export function readStrength(data) {
 }
 
 export function readBackup(data) {
+  const legacy =
+    data?.version === 1 &&
+    (data.program === undefined || data.program === "four-day-strength");
+  const current = data?.version === 2 && data.program === "two-day-strength";
+  if (!legacy && !current) throw new Error("Select a Strength Log backup.");
+  const restored = readStrength(data);
   if (
-    data?.version !== 1 ||
-    (data.program !== undefined && data.program !== "four-day-strength")
+    legacy &&
+    [...restored.sessions, restored.draft].some((session) =>
+      workoutTypes.includes(session?.type),
+    )
   ) {
-    throw new Error(
-      "Select a version 1 backup from the four-day Strength Log.",
-    );
+    throw new Error("The backup version does not match the workout types.");
   }
-  return readStrength(data);
+  return restored;
 }
 
 export function mergeBackup(current, backup, useImportedDraft) {

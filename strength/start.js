@@ -1,7 +1,7 @@
 import { authClient, configured } from "../shared/auth.js";
 import { documentStore } from "../shared/database.js";
 import { synchronise } from "../shared/sync.js";
-import { emptyStrength, readStrength } from "./model.js";
+import { emptyStrength, readStrength } from "./model.js?v=2";
 import {
   clearStrength,
   connect,
@@ -10,7 +10,7 @@ import {
   keepDeviceCopy,
   showStrength,
   updateControls,
-} from "./log.js";
+} from "./log.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const form = $("loginForm");

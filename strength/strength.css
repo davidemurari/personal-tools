@@ -104,12 +104,6 @@ main {
   font-size: 18px;
   margin: 4px 0;
 }
-.letter {
-  font-size: 11px;
-  letter-spacing: 1px;
-  color: var(--accent);
-  font-weight: 700;
-}
 .session small {
   display: block;
   font-size: 12px;

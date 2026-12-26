@@ -2,7 +2,6 @@ import {
   all,
   completed,
   completeDraft,
-  days,
   emptyStrength,
   lookup,
   mergeBackup,
@@ -11,7 +10,9 @@ import {
   rotation,
   sortedSessions,
   total,
-} from "./model.js";
+  workoutLabel,
+  workoutTypes,
+} from "./model.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const app = $("app");
@@ -74,7 +75,7 @@ export function clearStrength() {
   app.replaceChildren();
   navigation.replaceChildren();
   navigation.hidden = true;
-  $("subtitle").textContent = "Four sessions · 12 exercises";
+  $("subtitle").textContent = "Two workouts · 12 exercises";
   clearTimeout(timer);
   $("toast").textContent = "";
   $("toast").classList.add("hidden");
@@ -114,7 +115,7 @@ function lastFor(id, exclude) {
 }
 
 function newDraft(day) {
-  if (!days.includes(day)) return;
+  if (!workoutTypes.includes(day)) return;
   if (store.draft?.type === day) {
     go("workout");
     return;
@@ -196,7 +197,7 @@ function render() {
   $("subtitle").textContent =
     screen === "workout"
       ? "Log working sets · weights in kg"
-      : "Four sessions · 12 exercises";
+      : "Two workouts · 12 exercises";
   ({ home, workout, history, detail, stats, data: dataPage })[screen]();
   updateControls();
 }
@@ -206,30 +207,30 @@ function weekStart() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function home() {
-  let recent = sorted(),
-    week = recent.filter((s) => s.date >= weekStart() && s.date <= today());
+  const recent = sorted();
+  const start = weekStart();
+  const week = recent.filter(
+    (session) => session.date >= start && session.date <= today(),
+  );
+  const trained = workoutTypes.filter((type) =>
+    week.some((session) => session.type === type),
+  );
   app.innerHTML =
     rotationBanner() +
-    `<div class="panel"><div class="row"><div><div class="muted tiny">THIS WEEK · MON–SUN</div><h2 style="margin:4px 0">${new Set(week.map((s) => s.type)).size} / 4 days</h2></div><span class="pill">${week.reduce((n, s) => n + completed(s), 0)} sets</span></div><div class="progress"><div style="width:${Math.min(100, new Set(week.map((s) => s.type)).size * 25)}%"></div></div><p class="tiny muted topspace">${Object.keys(
-      plan,
-    )
-      .map((k) => k + (week.some((s) => s.type === k) ? " ✓" : " ·"))
-      .join(
-        "　",
-      )}</p></div><h2 class="topspace">Choose a session</h2><div class="session-grid">${Object.entries(
-      plan,
-    )
-      .map(([k, p]) => {
-        let last = recent.find((s) => s.type === k);
-        return `<button class="session" data-start="${k}"><span class="letter">DAY ${k}</span><b>${p.name}</b><small>${p.desc}</small><small class="topspace">${last ? "Last: " + fmtDate(last.date) : "Not logged yet"}</small></button>`;
+    `<div class="panel"><div class="row"><div><div class="muted tiny">THIS WEEK · MON–SUN</div><h2 style="margin:4px 0">${trained.length} / ${workoutTypes.length} workouts</h2></div><span class="pill">${week.reduce((count, session) => count + completed(session), 0)} sets</span></div><div class="progress"><div style="width:${(100 * trained.length) / workoutTypes.length}%"></div></div><p class="tiny muted topspace">${workoutTypes.map((type) => type + (trained.includes(type) ? " ✓" : " ·")).join("　")}</p></div>
+    <h2 class="topspace">Choose a workout</h2><div class="session-grid">${workoutTypes
+      .map((type) => {
+        const last = recent.find((session) => session.type === type);
+        return `<button class="session" data-start="${type}"><b>${workoutLabel(type)}</b><small>${plan[type].ex.length} exercises</small><small class="topspace">${last ? "Last: " + fmtDate(last.date) : "Not logged yet"}</small></button>`;
       })
       .join(
         "",
       )}</div><div class="panel"><h3>Training notes</h3><p class="muted tiny">For unilateral exercises, record repetitions per leg (10 each leg). Log dumbbell loads per hand, and use a consistent convention for other loads. If you change equipment or choose a different exercise variant, record it in the session notes so comparisons remain meaningful.</p></div>`;
 }
+
 function workout() {
   let d = store.draft;
-  app.innerHTML = `<div class="row"><h2>Day ${d.type} · ${plan[d.type].name}</h2><span class="pill" id="work-progress">${completed(d)} / ${total(d)} sets</span></div><label class="inline-label" for="workdate">Workout date</label><input type="date" id="workdate" value="${esc(d.date)}">${d.exercises
+  app.innerHTML = `<div class="row"><h2>${workoutLabel(d.type)}</h2><span class="pill" id="work-progress">${completed(d)} / ${total(d)} sets</span></div><label class="inline-label" for="workdate">Workout date</label><input type="date" id="workdate" value="${esc(d.date)}">${d.exercises
     .map((ex, i) => {
       let e = lookup(ex.id),
         prev = lastFor(ex.id, d.id);
@@ -241,7 +242,7 @@ function workout() {
 }
 function history() {
   let ss = sorted();
-  app.innerHTML = `<div class="row"><h2>Workout history</h2><span class="pill">${ss.length} sessions</span></div>${ss.length ? ss.map((s) => `<div class="panel"><button class="history-btn" data-detail="${esc(s.id)}"><div class="row"><div><h3>Day ${s.type} · ${plan[s.type].name}</h3><p class="muted tiny">${fmtDate(s.date)} · ${completed(s)} sets</p></div><span class="muted">›</span></div>${s.note ? `<p class="tiny">${esc(s.note)}</p>` : ""}</button></div>`).join("") : '<div class="panel empty">No saved workouts yet.</div>'}`;
+  app.innerHTML = `<div class="row"><h2>Workout history</h2><span class="pill">${ss.length} sessions</span></div>${ss.length ? ss.map((s) => `<div class="panel"><button class="history-btn" data-detail="${esc(s.id)}"><div class="row"><div><h3>${workoutLabel(s.type)}</h3><p class="muted tiny">${fmtDate(s.date)} · ${completed(s)} sets</p></div><span class="muted">›</span></div>${s.note ? `<p class="tiny">${esc(s.note)}</p>` : ""}</button></div>`).join("") : '<div class="panel empty">No saved workouts yet.</div>'}`;
 }
 function detail() {
   let s = store.sessions.find((s) => s.id === detailId);
@@ -249,7 +250,7 @@ function detail() {
     go("history");
     return;
   }
-  app.innerHTML = `<button class="btn subtle" data-go="history">‹ History</button><h2 class="topspace">Day ${s.type} · ${plan[s.type].name}</h2><p class="muted">${fmtDate(s.date)} · ${completed(s)} working sets</p>${s.exercises
+  app.innerHTML = `<button class="btn subtle" data-go="history">‹ History</button><h2 class="topspace">${workoutLabel(s.type)}</h2><p class="muted">${fmtDate(s.date)} · ${completed(s)} working sets</p>${s.exercises
     .filter((e) => e.sets.some((x) => x.done))
     .map(
       (ex) =>
@@ -329,14 +330,14 @@ function rotationBanner() {
   const { last, next } = rotation(store.sessions);
   const draft = store.draft;
   const lastText = last
-    ? `Day ${last.type} · ${plan[last.type].name} · <time datetime="${esc(last.date)}">${fmtDate(last.date)}</time>`
+    ? `${workoutLabel(last.type)} · <time datetime="${esc(last.date)}">${fmtDate(last.date)}</time>`
     : "No completed workouts yet";
   return `<section class="panel rotation" aria-labelledby="rotationTitle">
     <h2 id="rotationTitle">Workout rotation</h2>
-    ${draft ? `<button class="btn primary wide resume" data-go="workout">Resume Day ${draft.type} · ${plan[draft.type].name} <span>(${completed(draft)}/${total(draft)} sets)</span></button>` : ""}
+    ${draft ? `<button class="btn primary wide resume" data-go="workout">Resume ${workoutLabel(draft.type)} <span>(${completed(draft)}/${total(draft)} sets)</span></button>` : ""}
     <p class="tiny muted">Last completed</p><p id="lastWorkout">${lastText}</p>
     <p class="tiny muted topspace">Next suggested</p>
-    <h3 id="nextWorkout">Day ${next} · ${plan[next].name}</h3>
+    <h3 id="nextWorkout">${workoutLabel(next)}</h3>
     <ul class="rotation-exercises">${plan[next].ex.map((exercise) => `<li>${exercise[1]}</li>`).join("")}</ul>
     ${draft?.type === next ? "" : `<button class="btn ${draft ? "subtle" : "primary"} wide" data-start="${next}">Start suggested workout</button>`}
   </section>`;
@@ -382,11 +383,11 @@ const csvEscape = (value) => {
 
 export function exportBackup() {
   download(
-    `strength-log-four-day-${today()}.json`,
+    `strength-log-${today()}.json`,
     JSON.stringify(
       {
-        version: 1,
-        program: "four-day-strength",
+        version: 2,
+        program: "two-day-strength",
         exported: new Date().toISOString(),
         ...store,
       },
@@ -434,7 +435,7 @@ function exportCsv() {
     }
   }
   download(
-    `strength-log-four-day-${today()}.csv`,
+    `strength-log-${today()}.csv`,
     rows.map((row) => row.map(csvEscape).join(",")).join("\r\n"),
     "text/csv;charset=utf-8",
   );
@@ -665,7 +666,7 @@ $("backupFile").onchange = async (event) => {
   } catch {
     if (backupSelection === selection)
       $("backupStatus").textContent =
-        "Choose a valid JSON backup from the four-day Strength Log.";
+        "Choose a valid Strength Log JSON backup.";
   }
   updateBackup();
 };
